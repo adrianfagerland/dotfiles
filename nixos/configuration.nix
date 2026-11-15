@@ -215,6 +215,11 @@ in
   boot.kernel.sysctl = {
     "vm.dirty_background_bytes" = 64 * 1024 * 1024;
     "vm.dirty_bytes" = 256 * 1024 * 1024;
+    # Swap is zram only (see below), so swapping is a cheap in-RAM
+    # compression rather than disk IO. Favour it over dropping page cache
+    # (program code), which must be re-read from the encrypted disk.
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
   };
 
   # --- Out-of-memory handling ---------------------------------------------
@@ -223,21 +228,29 @@ in
   # graphical session (looked like a spontaneous "crash + logout"). Three
   # layers now guard against a repeat:
 
-  # 1. zram: fast, compressed, RAM-backed swap. Used first (higher priority).
-  zramSwap.enable = true;
+  # 1. zram: fast, compressed, RAM-backed swap, sized to all of RAM. zstd
+  #    compresses this workload ~3-4x, so it holds far more than it costs.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 100;
+  };
 
-  # 2. A real on-disk swapfile as overflow past zram, giving memory pressure
-  #    genuine runway instead of a hard wall. It lives on the LUKS-encrypted
-  #    root, so it is encrypted at rest. Auto-created on the next rebuild.
-  swapDevices = [
-    {
-      device = "/var/lib/swapfile";
-      size = 16 * 1024; # MiB => 16 GiB
-    }
-  ];
+  # 2. No on-disk swap. A 16 GiB swapfile on the LUKS root was used as
+  #    overflow past zram, but on 2026-11-15 it turned memory pressure into
+  #    multi-minute freezes: earlyoom never fired (swap stayed ~85% free) while
+  #    IO pressure sat at ~80% "full" from swap and evicted program code being
+  #    paged back in from disk. A quick OOM kill beats a frozen desktop.
+  swapDevices = [ ];
+
+  # 2b. MGLRU thrashing protection: if the pages used in the last second can't
+  #     be kept in RAM, the kernel OOM-kills instead of thrashing (ChromeOS
+  #     uses the same 1000 ms). Backstop for when earlyoom's thresholds lag.
+  systemd.tmpfiles.rules = [ "w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000" ];
 
   # 3. earlyoom: shed a memory hog before RAM and swap are exhausted.
-  #    SIGTERM at 10% available RAM / 20% free swap (SIGKILL at half of each).
+  #    SIGTERM at 10% available RAM / 50% free swap (SIGKILL at half of each).
+  #    Both must hold. The swap bar is generous because zram uses RAM itself:
+  #    RAM can run out while zram still reports plenty of free space.
   #    --ignore excludes the compositor and core session processes; --avoid
   #    only lowers their selection score and does not guarantee protection.
   #    Never use -g here: apps launched by Hyprland share its process group.
@@ -246,7 +259,7 @@ in
   services.earlyoom = {
     enable = true;
     freeMemThreshold = 10;
-    freeSwapThreshold = 20;
+    freeSwapThreshold = 50;
     enableNotifications = true; # desktop notification naming the killed process
     extraArgs = [
       "--ignore"
