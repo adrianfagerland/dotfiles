@@ -245,7 +245,14 @@ in
   # 2b. MGLRU thrashing protection: if the pages used in the last second can't
   #     be kept in RAM, the kernel OOM-kills instead of thrashing (ChromeOS
   #     uses the same 1000 ms). Backstop for when earlyoom's thresholds lag.
-  systemd.tmpfiles.rules = [ "w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000" ];
+  systemd.tmpfiles.rules = [
+    "w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000"
+    # /tmp is on the LUKS root, not tmpfs, and nothing aged it out: by
+    # 2026-11-15 test fixtures and browser profiles had grown it to 32 GiB
+    # and 57k entries. systemd-tmpfiles-clean.timer (daily) now removes
+    # anything untouched for 7 days.
+    "d /tmp 1777 root root 7d"
+  ];
 
   # 3. earlyoom: shed a memory hog before RAM and swap are exhausted.
   #    SIGTERM at 10% available RAM / 50% free swap (SIGKILL at half of each).
