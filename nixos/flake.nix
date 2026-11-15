@@ -42,10 +42,10 @@
               codex-desktop =
                 let
                   packaged = codex-desktop-linux.packages.${final.stdenv.hostPlatform.system}.codex-desktop;
-                  version = "26.1103.60933";
+                  version = "26.1111.21308";
                   upstreamDeb = final.fetchurl {
                     url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_${version}_amd64.deb";
-                    hash = "sha256-B0bpuldRgvXb4yYXuCpkXrk61XyliOWpNYaVprZa7nE=";
+                    hash = "sha256-S0Q7xVc1ChsZO8LxuuIHyeo8n7XZT3yUpdPbqotVI1I=";
                   };
                 in
                 # Keep the official stable payload explicitly pinned.
