@@ -98,12 +98,15 @@ in
   nix.settings.max-substitution-jobs = 2;
   nix.settings.max-jobs = 1;
   nix.settings.cores = 2;
-  systemd.services.nix-daemon.serviceConfig = {
-    CPUWeight = 10;
-    IOWeight = 10;
-    IOReadBandwidthMax = [ "/dev/nvme0n1 64M" ];
-    IOWriteBandwidthMax = [ "/dev/nvme0n1 16M" ];
-  };
+  # Yield to the desktop by priority, not by hard caps. The former 16 MB/s
+  # write / 64 MB/s read io.max on nix-daemon made one system build run for
+  # over an hour on 2026-11-15 while IO pressure sat at ~80%: its throttled
+  # writeback held up the shared ext4 journal (jbd2) that every other
+  # process's writes and fsyncs wait on. The idle I/O class is honoured by the
+  # mq-deadline scheduler and ages out, so builds still progress.
+  nix.daemonCPUSchedPolicy = "idle";
+  nix.daemonIOSchedClass = "idle";
+  systemd.services.nix-daemon.serviceConfig.CPUWeight = 10;
   nixpkgs.config.allowUnfree = true;
 
   programs.nix-ld = {
