@@ -396,11 +396,13 @@ EOF
   };
 
   systemd.user.timers.rclone-vedtak-gdrive-bisync = {
-    Unit.Description = "Run Vedtak Google Drive bisync every two minutes";
+    Unit.Description = "Run Vedtak Google Drive bisync every ten minutes";
 
     Timer = {
       OnActiveSec = "30s";
-      OnUnitInactiveSec = "2min";
+      # Each run walks all of ~/gdrive; every 2 min it kept the disk busy and
+      # contributed to desktop stalls on this 16 GB / QLC laptop.
+      OnUnitInactiveSec = "10min";
       Unit = "rclone-vedtak-gdrive-bisync.service";
       Persistent = true;
     };
@@ -524,9 +526,10 @@ EOF
     Unit.Description = "Keep Codex Desktop resource limits applied after launch";
     Timer = {
       OnActiveSec = "1s";
-      # Child jobs initially inherit the UI group. Adopt them before a compiler
-      # or browser-test startup can push the interface into memory reclaim.
-      OnUnitInactiveSec = "2s";
+      # Child jobs initially inherit the UI group and are adopted on the next
+      # run. Every 2 s it started Python ~30 times a minute even with Codex
+      # closed, which added to disk stalls; 30 s is the chosen trade-off.
+      OnUnitInactiveSec = "30s";
       AccuracySec = "1s";
     };
     Install.WantedBy = [ "timers.target" ];
