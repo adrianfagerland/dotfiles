@@ -198,6 +198,8 @@ in
   # background job's priority no longer applies once it reaches the disk.
   # Takes effect after a reboot (initrd).
   boot.initrd.luks.devices.cryptroot.bypassWorkqueues = true;
+  # BFQ is a module on this kernel; load it so the udev rule below can select it.
+  boot.kernelModules = [ "bfq" ];
 
   # Retain useful native cores without allowing a browser/Electron renderer crash to
   # saturate RAM and disk for minutes. Browser wrappers additionally disable their
@@ -369,7 +371,7 @@ in
     # I/O weights, so a test database in Docker wrote at the same priority as
     # the desktop and froze it (2026-12-01, IO pressure ~70 % "full"). BFQ
     # gives interactive processes priority by itself, honours IOWeight
-    # (docker-low.slice below) and detects jbd2 journal waits, unlike the
+    # (containers.slice below) and detects jbd2 journal waits, unlike the
     # io.max caps that stalled the journal on 2026-11-15. Revert to
     # "mq-deadline" here if builds become disk-bound.
     ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme0n1", ATTR{queue/scheduler}="bfq"
@@ -379,11 +381,13 @@ in
     enable = true;
     enableOnBoot = true;
     # Containers (local Postgres, MinIO, test harnesses) run below the desktop.
-    daemon.settings.cgroup-parent = "docker-low.slice";
+    # No dash in the name: systemd nests "docker-low.slice" under docker.slice,
+    # where its weight only competes with siblings, not with user.slice.
+    daemon.settings.cgroup-parent = "containers.slice";
   };
   # Weights, not caps: containers get the disk and CPU freely when the desktop
   # is idle and yield a quarter share when it is busy.
-  systemd.slices.docker-low.sliceConfig = {
+  systemd.slices.containers.sliceConfig = {
     IOWeight = 25;
     CPUWeight = 25;
   };
