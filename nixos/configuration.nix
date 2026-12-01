@@ -93,7 +93,7 @@ in
   # install-time copy from May 2026. Point it at this repo instead; the
   # string (not a path) keeps it a live link rather than a store snapshot.
   environment.etc."nixos/flake.nix".source = "/home/adrian/dotfiles/nixos/flake.nix";
-  # Nix downloads/unpacks through a root daemon outside the Codex job cgroup.
+  # Nix downloads/unpacks through a root daemon outside the user session.
   # Keep updates from saturating the shared root disk while the desktop is in use.
   nix.settings.max-substitution-jobs = 2;
   nix.settings.max-jobs = 1;
@@ -617,7 +617,6 @@ in
     rclone
     pay-respects
     codex
-    codex-desktop
     claude-code
     claude-desktop-fhs
     uv

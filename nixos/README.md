@@ -99,7 +99,7 @@ restart to use their updated binaries.
 
 ## Desktop responsiveness
 
-Nix has its own system daemon outside the Codex job limits. It is configured
+Nix has its own system daemon outside the user session. It is configured
 for one build with two cores and two simultaneous substitutions, plus root-disk
 limits of 64 MB/s read and 16 MB/s write. The September 12 package refresh
 coincided with renewed multi-application I/O stalls while this daemon was
@@ -127,9 +127,7 @@ systemctl --user --failed
 ```
 
 `cryptroot` must show nonzero discard support. Python, smartmontools and
-cryptsetup are installed declaratively for diagnostics. The reviewed temporary
-Codex guard service is backed up before activation and explicitly managed by
-Home Manager, preventing the previous file-collision activation failure.
+cryptsetup are installed declaratively for diagnostics.
 
 The September 12 storage-stall mitigation configures `mq-deadline` for
 `nvme0n1` and writeback thresholds of 64 MiB (background) / 256 MiB
@@ -151,46 +149,6 @@ The helper verifies kernel readback and saves the original settings in
 the active NixOS generation's settings. Validate responsiveness under normal
 work before treating the mitigation as successful.
 
-Codex child jobs have a shared 300% CPU quota and a 4 GiB memory
-high watermark, with lower CPU and I/O weights. The Electron UI and its direct
-Codex backend run in a separate sibling scope with their own 4 GiB memory
-high watermark, normal CPU/I/O weights, and no CPU or disk bandwidth caps. The memory watermark applies
-reclaim/throttling; it is not a hard kill limit.
-
-On this laptop's `/dev/nvme0n1`, the guard also caps reads at 64 MB/s, writes
-at 32 MB/s, and each direction at 2,000 IOPS. This trades background job
-throughput for disk headroom. `IOWeight` alone was ineffective with the
-previous `none` scheduler and inactive I/O cost controller; these explicit limits are
-enforced by `io.max` instead.
-See the [kernel I/O controller documentation](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html#io-interface-files).
-
-Chromium can rename the running app's systemd scope, so
-`codex-resource-guard.timer` checks its actual executable and scope every
-15 seconds. It handles both the `ChatGPT` and legacy `electron` executables
-inside the Codex Nix package without matching ordinary browsers. Chromium moves
-only its main process into the new scope; the guard adopts the verified Codex
-UI and backend into a delegated `app-codex-desktop-<pid>.scope`, including
-renderers left in the compositor's service. Other executable branches and their
-descendants move into `app-codex-jobs-<pid>.scope`. New jobs may share the
-backend scope until the next timer pass (up to approximately 16 seconds).
-Existing memory charges may remain in the old group until released; a normal
-Codex restart clears that accounting history. Check it with:
-
-```sh
-systemctl --user status codex-resource-guard.timer
-journalctl --user -u codex-resource-guard.service
-cat /proc/pressure/{cpu,memory,io}
-python3 -m unittest discover -s tests
-```
-
-The scope split is described in
-[Chromium's systemd integration](https://github.com/chromium/chromium/blob/main/components/dbus/xdg/systemd.cc).
-
-The September 2026 investigation found disk stalls, memory-pressure events,
-and an unguarded `app-org.chromium.Chromium-<pid>.scope` containing Codex and
-recursive store scans. This guard repairs the missing resource limits; it does
-not establish that every possible cause of a display freeze has been resolved.
-
 ## Short-term stability monitoring
 
 `desktop-health-monitor.service` samples every five seconds with low CPU/I/O
@@ -209,8 +167,7 @@ systemctl --user restart desktop-health-monitor.service
 ```
 
 Check with `systemctl --user status desktop-health-monitor.service`. To stop
-and prevent resumption, remove the `until` file and stop the service. The Codex
-scheduled follow-up is separate from the collector and has its own end time.
+and prevent resumption, remove the `until` file and stop the service.
 Compare counter deltas only within one boot and account for suspend gaps.
 Global I/O pressure can include deliberately throttled background jobs; it is
 not by itself proof of slow hardware or a frozen desktop. Do not sum byte
@@ -237,35 +194,6 @@ rclone-vedtak-gdrive-sync --resync
 The automatic first run only performs `--resync` when `~/gdrive` is empty. If it
 is not empty, inspect the folder first and run the command above when the Drive
 side should be treated as the source of truth.
-
-## Claude in Codex
-
-Codex only speaks OpenAI's Responses API, so `codex-claude.nix` runs a loopback
-LiteLLM proxy (`codex-claude-proxy.service`, port 4100) that translates it to the
-Claude API, plus a Codex model catalog listing the Claude models. The proxy reads
-the API key from `~/.config/litellm/anthropic.env` (mode 600, outside the repo):
-
-```sh
-ANTHROPIC_API_KEY=sk-ant-...
-```
-
-Switch Codex CLI and Desktop between providers, then restart Codex Desktop:
-
-```sh
-codex-provider claude                  # Claude Opus 5.5 by default
-codex-provider claude claude-sonnet-5  # or any slug from ~/.config/codex/claude-models.json
-codex-provider openai                  # back to the ChatGPT models
-codex-provider status
-```
-
-The switch edits the top-level `model`, `model_provider` and
-`model_catalog_json` keys in the app-managed `~/.codex/config.toml`, remembers
-the previous OpenAI model, and starts or stops the proxy. The proxy only runs
-while Codex is on Claude. Usage is billed to the Anthropic API key, and the
-model picker shows only one provider's models at a time.
-
-`codex-claude-instructions.md` is Codex's model-neutral base prompt, captured
-from Codex 0.155. Re-capture it if a later Codex version changes its tools.
 
 ## Roll back
 

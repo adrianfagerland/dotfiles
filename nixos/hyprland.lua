@@ -197,7 +197,6 @@ hl.animation({
 })
 
 hl.window_rule({ match = { class = "pavucontrol" }, float = true })
-hl.window_rule({ match = { class = "codex-desktop" }, tile = true })
 
 hl.on("hyprland.start", function()
   hl.exec_cmd("waybar")
