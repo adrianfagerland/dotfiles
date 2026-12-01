@@ -193,6 +193,11 @@ in
   # Permit the weekly fstrim service to reach the encrypted root filesystem.
   # Accepted tradeoff: unused-block layout is visible; file contents stay encrypted.
   boot.initrd.luks.devices.cryptroot.allowDiscards = true;
+  # Encrypt in the submitting process instead of dm-crypt's kcryptd queues.
+  # The queues add latency on SSDs and hand I/O to kernel threads, so a
+  # background job's priority no longer applies once it reaches the disk.
+  # Takes effect after a reboot (initrd).
+  boot.initrd.luks.devices.cryptroot.bypassWorkqueues = true;
 
   # Retain useful native cores without allowing a browser/Electron renderer crash to
   # saturate RAM and disk for minutes. Browser wrappers additionally disable their
@@ -360,13 +365,27 @@ in
 
   services.udev.extraRules = ''
     SUBSYSTEM=="power_supply", ATTR{type}=="Mains", RUN+="${pkgs.systemd}/bin/systemctl --no-block start power-profile-auto.service"
-    # Prefer bounded request scheduling under mixed desktop/build I/O.
-    ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme0n1", ATTR{queue/scheduler}="mq-deadline"
+    # BFQ, not mq-deadline: mq-deadline honours ionice classes but not cgroup
+    # I/O weights, so a test database in Docker wrote at the same priority as
+    # the desktop and froze it (2026-12-01, IO pressure ~70 % "full"). BFQ
+    # gives interactive processes priority by itself, honours IOWeight
+    # (docker-low.slice below) and detects jbd2 journal waits, unlike the
+    # io.max caps that stalled the journal on 2026-11-15. Revert to
+    # "mq-deadline" here if builds become disk-bound.
+    ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme0n1", ATTR{queue/scheduler}="bfq"
   '';
 
   virtualisation.docker = {
     enable = true;
     enableOnBoot = true;
+    # Containers (local Postgres, MinIO, test harnesses) run below the desktop.
+    daemon.settings.cgroup-parent = "docker-low.slice";
+  };
+  # Weights, not caps: containers get the disk and CPU freely when the desktop
+  # is idle and yield a quarter share when it is busy.
+  systemd.slices.docker-low.sliceConfig = {
+    IOWeight = 25;
+    CPUWeight = 25;
   };
 
   virtualisation.podman = {
