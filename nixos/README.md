@@ -137,6 +137,15 @@ cure or hard caps. They need NixOS activation to persist across boots. The
 and [deadline scheduler documentation](https://docs.kernel.org/block/deadline-iosched.html)
 describe the controls.
 
+Since December 1 the disk uses BFQ instead of `mq-deadline`. mq-deadline
+honours ionice classes but not cgroup I/O weights, so a Docker test database
+froze the desktop while writing at full priority. BFQ boosts interactive
+processes and honours `IOWeight`; Docker containers run in `docker-low.slice`
+with `IOWeight=25` and `CPUWeight=25`. `cryptroot` also bypasses dm-crypt's
+workqueues (`bypassWorkqueues`), which takes effect after a reboot. After
+activation `cat /sys/block/nvme0n1/queue/scheduler` should show `[bfq]`, and
+`systemctl status docker-low.slice` should list the running containers.
+
 To try only these settings without rebuilding or restarting applications:
 
 ```sh
