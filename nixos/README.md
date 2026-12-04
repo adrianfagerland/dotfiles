@@ -108,12 +108,14 @@ explicit bandwidth limits. These settings take effect only after activation
 (or an explicit runtime `systemctl set-property` for the daemon).
 
 The encrypted root enables TRIM passthrough with
-`boot.initrd.luks.devices.cryptroot.allowDiscards = true`; the weekly fstrim
+`boot.initrd.luks.devices.cryptroot.allowDiscards = true`; the daily fstrim
 service can therefore trim `/`, not just `/boot`. This keeps content encryption,
 but exposes unused-block layout on the physical device. On September 12,
 224.2 GiB was trimmed after enabling passthrough at runtime. SSD latency improved
 sharply in the next sample, but variable workloads and remaining stalls prevent
-claiming a complete fix.
+claiming a complete fix. The timer runs daily rather than weekly because the
+DRAM-less QLC drive slowed to sub-second write latency four days after a weekly
+trim, with several GB of build output deleted in between.
 
 After activation and reboot, check:
 

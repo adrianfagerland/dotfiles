@@ -304,6 +304,12 @@ in
   };
   services.fwupd.enable = true;
   services.fstrim.enable = true;
+  # Why: the Micron 2210 is DRAM-less QLC. Worktree builds and dev caches write and
+  # delete several GB a day, and until a trim the drive treats deleted blocks as
+  # live, which shrinks its SLC cache. On 2026-12-04, four days after the last
+  # weekly trim, it served ~80 IOPS at 75-95 ms reads and up to 920 ms writes
+  # while the desktop froze.
+  services.fstrim.interval = "daily";
 
   services.logind.settings.Login = {
     HandleLidSwitch = "suspend";
