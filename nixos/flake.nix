@@ -40,10 +40,10 @@
             (final: prev: {
               # Pin the official stable payload while the packaging input catches up.
               claude-desktop = prev.claude-desktop.overrideAttrs (_: rec {
-                version = "6.28899.6";
+                version = "18.57950.2";
                 src = final.fetchurl {
                   url = "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_${version}_amd64.deb";
-                  hash = "sha256-fjgWAdhlcBSWQ9Uum4nCZXWrEvp4iqQf/dTMpbBjjPg=";
+                  hash = "sha256-3kJgefRGIEh9FZs2jTEp69a9iNl1bvnc60EEiW27uPQ=";
                 };
               });
             })
