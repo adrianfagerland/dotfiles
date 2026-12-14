@@ -8,11 +8,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796865286,
-        "narHash": "sha256-9w0b20teSIKdGzFOvq1cL4QKKvQBkEyAjEH9Nc14piU=",
+        "lastModified": 1797214862,
+        "narHash": "sha256-LxhMenpmheleB+pRnyeA4tmMPniKH63f4JSyAc+VZUw=",
         "owner": "aaddrick",
         "repo": "claude-desktop-debian",
-        "rev": "130616a1a3d4d12f9c30c88f87e605aa66f30866",
+        "rev": "3b76a6b4b1d6e5ee47f0598ee78256e0f9f80b4e",
         "type": "github"
       },
       "original": {
