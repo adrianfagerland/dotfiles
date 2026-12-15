@@ -648,6 +648,7 @@ in
     codex
     claude-code
     claude-desktop-fhs
+    antigravity-hub
     uv
     python3
     smartmontools
