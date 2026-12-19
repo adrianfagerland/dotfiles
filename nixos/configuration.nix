@@ -113,12 +113,25 @@ in
   nix.gc = {
     automatic = true;
     dates = "weekly";
-    options = "--delete-older-than 14d";
+    persistent = true;
+    options = "--delete-older-than 7d";
   };
   systemd.services.nix-gc.serviceConfig = {
     CPUSchedulingPolicy = "idle";
     IOSchedulingClass = "idle";
   };
+  nix.optimise = {
+    automatic = true;
+    dates = [ "weekly" ];
+  };
+  systemd.services.nix-optimise.serviceConfig = {
+    CPUSchedulingPolicy = "idle";
+    IOSchedulingClass = "idle";
+  };
+  # Automatically run GC during Nix builds if free space dips below 40 GiB,
+  # reclaiming up to 75 GiB so the QLC SSD keeps SLC cache headroom.
+  nix.settings.min-free = 40 * 1024 * 1024 * 1024;
+  nix.settings.max-free = 75 * 1024 * 1024 * 1024;
   nixpkgs.config.allowUnfree = true;
 
   programs.nix-ld = {
@@ -297,8 +310,8 @@ in
     # /tmp is on the LUKS root, not tmpfs, and nothing aged it out: by
     # 2026-11-15 test fixtures and browser profiles had grown it to 32 GiB
     # and 57k entries. systemd-tmpfiles-clean.timer (daily) now removes
-    # anything untouched for 7 days.
-    "d /tmp 1777 root root 7d"
+    # anything untouched for 3 days.
+    "d /tmp 1777 root root 3d"
   ];
 
   # 3. earlyoom: shed a memory hog before RAM and swap are exhausted.

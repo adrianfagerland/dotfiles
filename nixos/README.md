@@ -108,8 +108,11 @@ journal for every other process.
 
 Free space is part of responsiveness on this drive. A full QLC SSD loses its
 SLC write cache, and on December 11 the root disk was 98 % full. `nix.gc`
-now runs weekly and deletes generations older than 14 days;
-`scripts/prune-system-generations.py` remains for an immediate manual cleanup.
+runs weekly (persistent) and deletes generations older than 7 days,
+`nix.optimise` deduplicates the store weekly at idle priority, and
+`nix.settings.min-free` / `max-free` (40 GiB / 75 GiB) triggers automatic
+cleanup if free space gets low; `scripts/prune-system-generations.py` remains
+for an immediate manual cleanup.
 Install packages through this configuration rather than `nix profile install`:
 profile packages come first in `PATH`, are never updated by `nixos-rebuild`,
 and shadowed the configured Helium with an older build. `nix profile list`
