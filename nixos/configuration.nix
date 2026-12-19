@@ -245,6 +245,10 @@ in
     ExternalSizeMax = "512M";
     MaxUse = "2G";
   };
+  # Bound systemd-journald disk usage (had grown to ~1.9 GiB on the QLC SSD).
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+  };
 
   hardware.enableRedistributableFirmware = true;
   hardware.cpu.intel.updateMicrocode = true;

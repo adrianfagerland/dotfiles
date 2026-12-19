@@ -119,6 +119,13 @@ in
   };
 
   xdg.configFile."mimeapps.list".force = true;
+  # Waybar + networkmanager_dmenu handle Wi-Fi; nm-applet only spams GTK scale
+  # warnings into journald every few seconds. Keep networkmanagerapplet installed
+  # for nm-connection-editor (Waybar right-click), but disable nm-applet autostart.
+  xdg.configFile."autostart/nm-applet.desktop".text = ''
+    [Desktop Entry]
+    Hidden=true
+  '';
   # Whole-monitor capture currently fails DMA-BUF negotiation on this Intel/Hyprland
   # stack. Avoid the renegotiation loop and keep SHM capture cheap enough for meetings.
   xdg.configFile."hypr/xdph.conf" = {
