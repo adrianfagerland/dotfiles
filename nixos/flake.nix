@@ -21,13 +21,15 @@
     # Use the release branch so the CachyOS kernel is likely to be in binary cache.
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
 
+    codex-desktop-linux.url = "github:ilysenko/codex-desktop-linux";
+
     claude-desktop = {
       url = "github:aaddrick/claude-desktop-debian";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
-  outputs = inputs@{ nixpkgs, home-manager, nix-cachyos-kernel, claude-desktop, ... }: {
+  outputs = inputs@{ nixpkgs, home-manager, nix-cachyos-kernel, codex-desktop-linux, claude-desktop, ... }: {
     nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
@@ -36,6 +38,30 @@
         ({ pkgs, ... }: {
           nixpkgs.overlays = [
             (import ./overlays/ai-cli.nix)
+            (final: prev: {
+              codex-desktop =
+                let
+                  packaged = codex-desktop-linux.packages.${final.stdenv.hostPlatform.system}.codex-desktop;
+                  version = "26.1212.42035";
+                  upstreamDeb = final.fetchurl {
+                    url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_${version}_amd64.deb";
+                    hash = "sha256-/SRKXQyk2htFG3jvMQhx5Elg0V5cBbS6Eqat/Agclk8=";
+                  };
+                in
+                # Keep the official stable payload explicitly pinned.
+                packaged.overrideAttrs (old: {
+                  inherit version;
+                  __intentionallyOverridingVersion = true;
+                  installPhase = builtins.replaceStrings
+                    [ (toString old.passthru.upstreamDeb) ]
+                    [ (toString upstreamDeb) ]
+                    old.installPhase;
+                  passthru = old.passthru // {
+                    inherit upstreamDeb;
+                    upstreamVersion = version;
+                  };
+                });
+            })
             claude-desktop.overlays.default
             (final: prev: {
               # Pin the official stable payload while the packaging input catches up.

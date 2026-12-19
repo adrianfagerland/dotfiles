@@ -43,8 +43,8 @@ def main():
     directory = Path(tempfile.mkdtemp(prefix='desktop-freeze-', dir='/run'))
     report = directory / 'report.json'
     data = {
-        "smart": command(shutil.which('smartctl') or '/nix/store/qhnwii9l2nmlb932vhbsp8b07bwnhrgy-smartmontools-7.5/bin/smartctl', '-x', '/dev/nvme0n1'),
-        "encryption": command(shutil.which('cryptsetup') or '/nix/store/lqbk574wjvikykdx4grkjkvv65mky6si-cryptsetup-2.8.6-bin/bin/cryptsetup', 'status', 'cryptroot'),
+        "smart": command(shutil.which('smartctl') or '/run/current-system/sw/bin/smartctl', '-x', '/dev/nvme0n1'),
+        "encryption": command(shutil.which('cryptsetup') or '/run/current-system/sw/bin/cryptsetup', 'status', 'cryptroot'),
         "discard_max_bytes": read('/sys/block/dm-0/queue/discard_max_bytes'),
         "scheduler": read('/sys/block/nvme0n1/queue/scheduler'),
         "samples": [],

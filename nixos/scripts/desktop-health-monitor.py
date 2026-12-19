@@ -38,10 +38,13 @@ def pressure(path):
 
 def sample(tick):
     user = CGROUP / f'user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service'
-    groups = list((user / 'app.slice').glob('app-codex-*.scope'))
-    groups += [user / 'session.slice/wayland-wm@hyprland.desktop.service',
-               CGROUP / 'system.slice/docker.service',
-               CGROUP / 'system.slice/nix-daemon.service']
+    # Containers run in containers.slice (docker cgroup-parent), not under
+    # docker.service, which holds only the daemon itself.
+    groups = [user / 'app.slice',
+              user / 'session.slice/wayland-wm@hyprland.desktop.service',
+              CGROUP / 'containers.slice',
+              CGROUP / 'system.slice/docker.service',
+              CGROUP / 'system.slice/nix-daemon.service']
     row = {
         'time': time.time(), 'monotonic': time.monotonic(),
         'boot_id': read(Path('/proc/sys/kernel/random/boot_id')),

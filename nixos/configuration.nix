@@ -102,11 +102,23 @@ in
   # write / 64 MB/s read io.max on nix-daemon made one system build run for
   # over an hour on 2026-11-15 while IO pressure sat at ~80%: its throttled
   # writeback held up the shared ext4 journal (jbd2) that every other
-  # process's writes and fsyncs wait on. The idle I/O class is honoured by the
-  # mq-deadline scheduler and ages out, so builds still progress.
+  # process's writes and fsyncs wait on. The idle I/O class is honoured by
+  # BFQ (selected below), which still serves it when the disk is otherwise idle.
   nix.daemonCPUSchedPolicy = "idle";
   nix.daemonIOSchedClass = "idle";
   systemd.services.nix-daemon.serviceConfig.CPUWeight = 10;
+  # Nothing removed old generations or unreferenced store paths: by
+  # 2026-12-11 the root disk was 98 % full with 12 system generations kept.
+  # A full QLC drive loses its SLC write cache, so free space is performance.
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 14d";
+  };
+  systemd.services.nix-gc.serviceConfig = {
+    CPUSchedulingPolicy = "idle";
+    IOSchedulingClass = "idle";
+  };
   nixpkgs.config.allowUnfree = true;
 
   programs.nix-ld = {
@@ -190,7 +202,7 @@ in
   boot.loader.systemd-boot.configurationLimit = 3;
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # Permit the weekly fstrim service to reach the encrypted root filesystem.
+  # Permit the daily fstrim service to reach the encrypted root filesystem.
   # Accepted tradeoff: unused-block layout is visible; file contents stay encrypted.
   boot.initrd.luks.devices.cryptroot.allowDiscards = true;
   # Encrypt in the submitting process instead of dm-crypt's kcryptd queues.
@@ -198,6 +210,14 @@ in
   # background job's priority no longer applies once it reaches the disk.
   # Takes effect after a reboot (initrd).
   boot.initrd.luks.devices.cryptroot.bypassWorkqueues = true;
+  # Reduce metadata writes and ext4 journal flushes on the DRAM-less QLC SSD.
+  fileSystems."/".options = [ "noatime" "lazytime" "commit=30" ];
+  # Disable zswap (CachyOS enables it by default, which double-compresses pages
+  # into zswap before zram0) and use THP=madvise to avoid compaction stalls.
+  boot.kernelParams = [
+    "zswap.enabled=0"
+    "transparent_hugepage=madvise"
+  ];
   # BFQ is a module on this kernel; load it so the udev rule below can select it.
   boot.kernelModules = [ "bfq" ];
 
@@ -230,12 +250,20 @@ in
     # (program code), which must be re-read from the encrypted disk.
     "vm.swappiness" = 180;
     "vm.page-cluster" = 0;
+    # Keep ~1.25 % (~190 MiB) of RAM as kswapd headroom so interactive bursts
+    # (e.g. launching a browser) don't stall in synchronous direct reclaim.
+    "vm.watermark_scale_factor" = 125;
+    "vm.watermark_boost_factor" = 0;
+    # Retain dentries and inodes longer to avoid repeated encrypted QLC walks.
+    "vm.vfs_cache_pressure" = 50;
+    # Prevent periodic background compaction stalls on the desktop.
+    "vm.compaction_proactiveness" = 0;
   };
 
   # --- Out-of-memory handling ---------------------------------------------
   # On 2026-07-07 a memory spike drove free swap to ~0; a heap allocation in
   # Hyprland then failed and the compositor segfaulted, tearing down the whole
-  # graphical session (looked like a spontaneous "crash + logout"). Three
+  # graphical session (looked like a spontaneous "crash + logout"). Several
   # layers now guard against a repeat:
 
   # 1. zram: fast, compressed, RAM-backed swap, sized to all of RAM. zstd
@@ -257,6 +285,15 @@ in
   #     uses the same 1000 ms). Backstop for when earlyoom's thresholds lag.
   systemd.tmpfiles.rules = [
     "w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000"
+    # Apply immediately on switch as well as via boot.kernelParams.
+    "w- /sys/module/zswap/parameters/enabled - - - - 0"
+    "w- /sys/kernel/mm/transparent_hugepage/enabled - - - - madvise"
+    "w- /sys/kernel/mm/transparent_hugepage/defrag - - - - defer+madvise"
+    # Boost Intel HWP clocks immediately for interactive / I/O-bound wakeups.
+    "w- /sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost - - - - 1"
+    # Disable BFQ's 8 ms spinning-disk slice_idle on NVMe and bound readahead.
+    "w- /sys/block/nvme0n1/queue/iosched/slice_idle - - - - 0"
+    "w- /sys/block/nvme0n1/queue/read_ahead_kb - - - - 128"
     # /tmp is on the LUKS root, not tmpfs, and nothing aged it out: by
     # 2026-11-15 test fixtures and browser profiles had grown it to 32 GiB
     # and 57k entries. systemd-tmpfiles-clean.timer (daily) now removes
@@ -291,7 +328,32 @@ in
   # alongside earlyoom means two daemons with different policies both killing
   # processes. Let earlyoom (tuned above) be the sole guard.
   systemd.oomd.enable = false;
+
+  # 4. Keep Claude Desktop alive when the kernel OOM-kills one of its children.
+  #    The app, its sessions, terminals and dev servers share one systemd scope,
+  #    and the default OOMPolicy=stop ends the whole scope when any process in
+  #    it is OOM-killed. On 2026-12-15 the kernel killed a single tsc and
+  #    systemd then stopped the app and every session with it.
+  #    The scope name ends in the app's PID, so this is a prefix drop-in that
+  #    matches app-com.anthropic.Claude-<pid>.scope.
+  systemd.user.units."app-com.anthropic.Claude-.scope" = {
+    overrideStrategy = "asDropin";
+    text = ''
+      [Scope]
+      OOMPolicy=continue
+    '';
+  };
   # ------------------------------------------------------------------------
+  # Use sched_ext (scx_lavd) on the CachyOS kernel for low-latency desktop
+  # interactivity and hybrid Alder Lake P/E-core awareness.
+  services.scx-loader = {
+    enable = true;
+    config = {
+      default_sched = "scx_lavd";
+      default_mode = "Auto";
+    };
+  };
+  services.irqbalance.enable = true;
   services.thermald.enable = true;
   services.upower = {
     enable = true;
@@ -352,10 +414,20 @@ in
         fi
       done
 
+      battery_cap=100
+      for supply in /sys/class/power_supply/*; do
+        if [ -r "$supply/type" ] && [ "$(cat "$supply/type")" = "Battery" ] && [ -r "$supply/capacity" ]; then
+          battery_cap="$(cat "$supply/capacity")"
+          break
+        fi
+      done
+
       if [ "$ac_online" = "1" ]; then
-        profile=balanced
-      else
+        profile=performance
+      elif [ "$battery_cap" -le 20 ] 2>/dev/null; then
         profile=power-saver
+      else
+        profile=balanced
       fi
 
       for attempt in $(seq 1 20); do
@@ -380,7 +452,7 @@ in
     # (containers.slice below) and detects jbd2 journal waits, unlike the
     # io.max caps that stalled the journal on 2026-11-15. Revert to
     # "mq-deadline" here if builds become disk-bound.
-    ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme0n1", ATTR{queue/scheduler}="bfq"
+    ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme0n1", ATTR{queue/scheduler}="bfq", ATTR{queue/iosched/slice_idle}="0", ATTR{queue/iosched/low_latency}="1", ATTR{queue/read_ahead_kb}="128"
   '';
 
   virtualisation.docker = {
@@ -524,6 +596,10 @@ in
     ripgrep
     fd
     google-cloud-sdk
+    azure-cli
+    # psql and PostGIS tooling for the local development databases.
+    (postgresql_18.withPackages (ps: [ ps.postgis ]))
+    fastfetch
     btop
     pciutils
     powertop
@@ -600,6 +676,7 @@ in
     alacritty
     yazi
     google-chrome
+    firefox
     heliumBrowser
     meetSafe
     meetSafeDesktop
@@ -646,6 +723,7 @@ in
     rclone
     pay-respects
     codex
+    codex-desktop
     claude-code
     claude-desktop-fhs
     antigravity-hub

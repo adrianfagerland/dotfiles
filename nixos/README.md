@@ -100,12 +100,20 @@ restart to use their updated binaries.
 ## Desktop responsiveness
 
 Nix has its own system daemon outside the user session. It is configured
-for one build with two cores and two simultaneous substitutions, plus root-disk
-limits of 64 MB/s read and 16 MB/s write. The September 12 package refresh
-coincided with renewed multi-application I/O stalls while this daemon was
-uncapped; that build was interrupted. Lower CPU/I/O weights supplement the
-explicit bandwidth limits. These settings take effect only after activation
-(or an explicit runtime `systemctl set-property` for the daemon).
+for one build with two cores and two simultaneous substitutions, and runs in
+the idle CPU and I/O scheduling classes with `CPUWeight=10`. It has no
+bandwidth caps: the former 64 MB/s read / 16 MB/s write `io.max` limits were
+removed on November 15 because throttled writeback stalled the shared ext4
+journal for every other process.
+
+Free space is part of responsiveness on this drive. A full QLC SSD loses its
+SLC write cache, and on December 11 the root disk was 98 % full. `nix.gc`
+now runs weekly and deletes generations older than 14 days;
+`scripts/prune-system-generations.py` remains for an immediate manual cleanup.
+Install packages through this configuration rather than `nix profile install`:
+profile packages come first in `PATH`, are never updated by `nixos-rebuild`,
+and shadowed the configured Helium with an older build. `nix profile list`
+should stay empty.
 
 The encrypted root enables TRIM passthrough with
 `boot.initrd.luks.devices.cryptroot.allowDiscards = true`; the daily fstrim
@@ -131,34 +139,34 @@ systemctl --user --failed
 `cryptroot` must show nonzero discard support. Python, smartmontools and
 cryptsetup are installed declaratively for diagnostics.
 
-The September 12 storage-stall mitigation configures `mq-deadline` for
-`nvme0n1` and writeback thresholds of 64 MiB (background) / 256 MiB
-(writer participation). These are provisional latency settings, not a verified
-cure or hard caps. They need NixOS activation to persist across boots. The
+The September 12 storage-stall mitigation sets writeback thresholds of
+64 MiB (background) / 256 MiB (writer participation). These are latency
+settings, not hard caps; the
 [kernel writeback documentation](https://docs.kernel.org/admin-guide/sysctl/vm.html#dirty-background-bytes)
-and [deadline scheduler documentation](https://docs.kernel.org/block/deadline-iosched.html)
-describe the controls.
+describes them. The `mq-deadline` scheduler chosen at the same time has since
+been replaced, see below.
 
 Since December 1 the disk uses BFQ instead of `mq-deadline`. mq-deadline
 honours ionice classes but not cgroup I/O weights, so a Docker test database
 froze the desktop while writing at full priority. BFQ boosts interactive
 processes and honours `IOWeight`; Docker containers run in `containers.slice`
 with `IOWeight=25` and `CPUWeight=25`. `cryptroot` also bypasses dm-crypt's
-workqueues (`bypassWorkqueues`), which takes effect after a reboot. After
-activation `cat /sys/block/nvme0n1/queue/scheduler` should show `[bfq]`, and
-`systemctl status containers.slice` should list the running containers.
+workqueues (`bypassWorkqueues`), which takes effect after a reboot. BFQ's
+spinning-disk `slice_idle` is disabled (`0`) on NVMe, readahead is bounded to
+128 KiB, and `/` mounts with `noatime,lazytime,commit=30` to reduce QLC write
+amplification. After activation `cat /sys/block/nvme0n1/queue/scheduler` should
+show `[bfq]`, and `systemctl status containers.slice` should list the running
+containers.
 
-To try only these settings without rebuilding or restarting applications:
-
-```sh
-sudo python3 /home/adrian/dotfiles/nixos/scripts/desktop-io-tuning.py apply
-```
-
-The helper verifies kernel readback and saves the original settings in
-`/run/desktop-io-tuning.json`. Restore them with the same command ending in
-`rollback`; `status` reads the live settings without sudo. A reboot restores
-the active NixOS generation's settings. Validate responsiveness under normal
-work before treating the mitigation as successful.
+Interactive CPU and memory latency are further tuned for 16 GiB RAM on the
+CachyOS kernel: `zswap.enabled=0` avoids double `zstd` compression in front of
+`zram0`, `transparent_hugepage=madvise` plus `vm.watermark_scale_factor=125`
+and `vm.compaction_proactiveness=0` prevent direct-reclaim and compaction
+stalls, `scx_lavd` (via `services.scx-loader`) and `irqbalance` schedule
+interactive work across Alder Lake P/E-cores, `intel_pstate/hwp_dynamic_boost`
+is enabled, and `power-profile-auto` uses `performance` on AC and `balanced` on
+battery (dropping to `power-saver` only at <= 20 %). The 10-minute Google Drive
+bisync service runs in the idle CPU and I/O scheduling classes.
 
 ## Short-term stability monitoring
 
@@ -188,7 +196,7 @@ counters from both `nvme0n1` and `dm-0` as physical traffic.
 
 Home Manager creates an rclone remote stub for the Vedtak shared drive
 (`vedtak-shared`, team drive ID `0ANLilboyAAoHUk9PVA`), a `~/gdrive` folder, and
-a user timer that runs filtered `rclone bisync` every two minutes.
+a user timer that runs filtered `rclone bisync` every ten minutes.
 
 After a fresh install, authorize the remote once:
 
