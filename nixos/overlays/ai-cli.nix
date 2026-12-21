@@ -43,11 +43,11 @@ let
 
   claude-code-bin = final.stdenvNoCC.mkDerivation rec {
     pname = "claude-code";
-    version = "2.1.346";
+    version = "2.1.353";
 
     src = final.fetchurl {
       url = "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${version}.tgz";
-      hash = "sha256-mRMCVyMkZvX4jweJWb9hx+M34yAMPMG3VS9wgCoXvZo=";
+      hash = "sha256-X5iMVcyM1vW/qoFYqzHEbPrLcV0RI/BowezPt8eefoc=";
     };
 
     nativeBuildInputs = [
